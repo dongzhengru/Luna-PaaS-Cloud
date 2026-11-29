@@ -201,11 +201,17 @@ func (r *Runner) Test(ctx context.Context, n model.Node) (string, error) {
 	}
 	defer x.Close()
 	root := shell(n.DeployRoot)
-	return x.Run(
-		ctx,
-		"docker version --format '{{.Server.Version}}' && docker compose version && mkdir -p "+root+" && test -w "+root,
-		"",
-	)
+	checks := []struct{ command, failure string }{
+		{"docker version --format '{{.Server.Version}}'", "Docker daemon check failed"},
+		{"docker compose version", "Docker Compose check failed"},
+		{"mkdir -p " + root, "Cannot create deployment directory " + n.DeployRoot},
+		{"test -w " + root, "Deployment directory is not writable by the node user: " + n.DeployRoot},
+	}
+	var script strings.Builder
+	for _, check := range checks {
+		fmt.Fprintf(&script, "%s || { check_status=$?; printf '%%s\\n' %s >&2; exit \"$check_status\"; }\n", check.command, shell(check.failure))
+	}
+	return x.Run(ctx, script.String(), "")
 }
 
 // ContainerStats is a point-in-time view of an application's Docker container.
