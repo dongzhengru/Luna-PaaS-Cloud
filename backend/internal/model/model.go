@@ -38,6 +38,7 @@ type Node struct {
 	Port                int    `                            json:"port"`
 	Username            string `                            json:"username"`
 	AuthType            string `                            json:"auth_type"`
+	UseSSHProxy         bool   `gorm:"default:false"        json:"use_ssh_proxy"`
 	EncryptedPassword   string `                            json:"-"`
 	EncryptedPrivateKey string `gorm:"type:longtext"        json:"-"`
 	EncryptedPassphrase string `                            json:"-"`

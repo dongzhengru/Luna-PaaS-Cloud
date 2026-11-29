@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+	"golang.org/x/net/proxy"
 	"gopkg.in/yaml.v3"
 	"gorm.io/gorm"
 	"paas.local/backend/internal/model"
@@ -178,20 +179,51 @@ func (r *Runner) connect(n model.Node) (commandRunner, error) {
 		}
 		return nil
 	}
-	c, e := ssh.Dial(
-		"tcp",
-		net.JoinHostPort(n.Host, strconv.Itoa(n.Port)),
-		&ssh.ClientConfig{
-			User:            n.Username,
-			Auth:            []ssh.AuthMethod{auth},
-			HostKeyCallback: callback,
-			Timeout:         10 * time.Second,
-		},
-	)
+	address := net.JoinHostPort(n.Host, strconv.Itoa(n.Port))
+	config := &ssh.ClientConfig{
+		User: n.Username, Auth: []ssh.AuthMethod{auth},
+		HostKeyCallback: callback, Timeout: 10 * time.Second,
+	}
+	if n.UseSSHProxy {
+		return connectSSHProxy(address, config)
+	}
+	c, e := ssh.Dial("tcp", address, config)
 	if e != nil {
 		return nil, e
 	}
 	return sshRunner{c}, nil
+}
+
+func connectSSHProxy(address string, config *ssh.ClientConfig) (commandRunner, error) {
+	proxyAddr := os.Getenv("PAAS_SSH_PROXY_ADDR")
+	if proxyAddr == "" {
+		proxyAddr = "127.0.0.1:7890"
+	}
+	dialer, err := proxy.SOCKS5("tcp", proxyAddr, nil, &net.Dialer{})
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), config.Timeout)
+	defer cancel()
+	conn, err := dialer.(proxy.ContextDialer).DialContext(ctx, "tcp", address)
+	if err != nil {
+		return nil, fmt.Errorf("SSH SOCKS5 proxy %s: %w", proxyAddr, err)
+	}
+	deadline, _ := ctx.Deadline()
+	if err = conn.SetDeadline(deadline); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	clientConn, chans, reqs, err := ssh.NewClientConn(conn, address, config)
+	if err != nil {
+		conn.Close()
+		return nil, err
+	}
+	if err = conn.SetDeadline(time.Time{}); err != nil {
+		clientConn.Close()
+		return nil, err
+	}
+	return sshRunner{ssh.NewClient(clientConn, chans, reqs)}, nil
 }
 
 func (r *Runner) Test(ctx context.Context, n model.Node) (string, error) {

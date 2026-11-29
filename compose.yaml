@@ -16,11 +16,14 @@ services:
       retries: 20
   backend:
     build: ./backend
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
     depends_on:
       mysql: { condition: service_healthy }
     environment:
       PAAS_ADDR: :8080
+      PAAS_SSH_PROXY_ADDR: ${PAAS_SSH_PROXY_ADDR:-host.docker.internal:7890}
       PAAS_DATABASE_URL: paas:${MYSQL_PASSWORD}@tcp(mysql:3306)/paas?charset=utf8mb4&parseTime=True&loc=Local
       PAAS_MASTER_KEY: ${PAAS_MASTER_KEY}
       PAAS_PUBLIC_URL: ${PAAS_PUBLIC_URL}

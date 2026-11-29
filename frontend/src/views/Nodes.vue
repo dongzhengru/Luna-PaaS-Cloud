@@ -22,6 +22,7 @@ const f = reactive({
   port: 22,
   username: '',
   auth_type: 'password',
+  use_ssh_proxy: false,
   password: '',
   private_key: '',
   passphrase: '',
@@ -116,6 +117,9 @@ function statusVariant(status: string) {
             <div v-else class="field field-full">
               <Label>私钥 PEM</Label><Textarea v-model="f.private_key" class="font-mono" />
             </div>
+            <label class="field field-full">
+              <span><input v-model="f.use_ssh_proxy" type="checkbox" /> 通过宿主机代理连接 SSH</span>
+            </label>
             <div class="field field-full">
               <Label>SSH 主机指纹</Label><Input v-model="f.host_key" placeholder="SHA256:..." />
               <p class="field-help">首次测试失败时会显示观测到的指纹。</p>

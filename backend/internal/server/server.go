@@ -417,6 +417,7 @@ type nodeInput struct {
 	Host              string `json:"host"`
 	Username          string `json:"username"`
 	AuthType          string `json:"auth_type"`
+	UseSSHProxy       bool   `json:"use_ssh_proxy"`
 	Password          string `json:"password"`
 	PrivateKey        string `json:"private_key"`
 	Passphrase        string `json:"passphrase"`
@@ -471,6 +472,7 @@ func (s *Server) createNode(w http.ResponseWriter, r *http.Request) {
 		Port:              in.Port,
 		Username:          in.Username,
 		AuthType:          in.AuthType,
+		UseSSHProxy:       in.Type == "ssh" && in.UseSSHProxy,
 		HostKey:           in.HostKey,
 		DeployRoot:        in.DeployRoot,
 		AllowedMountRoots: in.AllowedMountRoots,
