@@ -353,7 +353,7 @@ func (r *Runner) ComposeApply(ctx context.Context, a model.App, n model.Node, co
 	r.progress("解析并锁定镜像 digest")
 	pinned, e := pinComposeImages(ctx, x, config)
 	if e != nil {
-		return out, "", fmt.Errorf("镜像 digest 解析失败")
+		return out, "", fmt.Errorf("镜像 digest 解析失败：%w", e)
 	}
 	if e = writeComposeFile(ctx, x, filepath.Join(dir, "current.json"), pinned); e != nil {
 		return out, "", e
@@ -661,32 +661,35 @@ func (r *Runner) composeLogin(ctx context.Context, x commandRunner, a model.App,
 func pinComposeImages(ctx context.Context, x commandRunner, config string) (string, error) {
 	var doc map[string]any
 	if e := json.Unmarshal([]byte(config), &doc); e != nil {
-		return "", e
+		return "", fmt.Errorf("无法读取规范化后的 Compose 配置：%w", e)
 	}
 	services, ok := doc["services"].(map[string]any)
 	if !ok {
 		return "", fmt.Errorf("缺少服务")
 	}
 	cache := map[string]string{}
-	for _, value := range services {
+	for service, value := range services {
 		svc, ok := value.(map[string]any)
 		if !ok {
-			return "", fmt.Errorf("无效服务配置")
+			return "", fmt.Errorf("服务 %s 的配置无效", service)
 		}
 		image, _ := svc["image"].(string)
+		if image == "" {
+			return "", fmt.Errorf("服务 %s 缺少镜像名称", service)
+		}
 		digest, ok := cache[image]
 		if !ok {
 			raw, e := x.Run(ctx, "docker image inspect --format '{{json .RepoDigests}}' -- "+shell(image), "")
 			if e != nil {
-				return "", fmt.Errorf("无法读取已拉取镜像的 digest")
+				return "", fmt.Errorf("服务 %s（镜像 %s）执行 docker image inspect 失败：%w", service, image, e)
 			}
 			var digests []string
 			if e = json.Unmarshal([]byte(raw), &digests); e != nil {
-				return "", fmt.Errorf("无效镜像 digest")
+				return "", fmt.Errorf("服务 %s（镜像 %s）的 docker image inspect 输出无法解析为 RepoDigests 列表：%w", service, image, e)
 			}
 			digest, e = selectImageDigest(image, digests)
 			if e != nil {
-				return "", e
+				return "", fmt.Errorf("服务 %s（镜像 %s）：%w", service, image, e)
 			}
 			cache[image] = digest
 		}
@@ -717,11 +720,15 @@ func normalizedRepository(image string) string {
 	return strings.Join(parts, "/")
 }
 func selectImageDigest(image string, digests []string) (string, error) {
+	if len(digests) == 0 {
+		return "", fmt.Errorf("节点上的镜像 RepoDigests 为空")
+	}
+	repository := normalizedRepository(image)
 	for _, candidate := range digests {
 		_, digest, ok := strings.Cut(candidate, "@")
-		if ok && normalizedRepository(candidate) == normalizedRepository(image) && regexp.MustCompile(`^sha256:[a-f0-9]{64}$`).MatchString(digest) {
+		if ok && normalizedRepository(candidate) == repository && regexp.MustCompile(`^sha256:[a-f0-9]{64}$`).MatchString(digest) {
 			return candidate, nil
 		}
 	}
-	return "", fmt.Errorf("已拉取镜像缺少对应仓库的 digest，请使用镜像仓库中可拉取的镜像")
+	return "", fmt.Errorf("RepoDigests 中没有仓库 %s 的有效 SHA-256 摘要，节点返回 %s", repository, strings.Join(digests, ", "))
 }
